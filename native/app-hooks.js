@@ -163,6 +163,7 @@ if (window.PersonalAINative?.isNative) {
       if (appleEnabled(kind)) {
         state.settings[setting] = false;
         delete appleStatus[kind];
+        persistState();
         render('preserve');
         return;
       }
@@ -170,7 +171,9 @@ if (window.PersonalAINative?.isNative) {
         state.settings[setting] = status === 'granted';
         appleStatus[kind] = status === 'granted' ? 'Connessione in corso…' : status === 'unsupported'
           ? 'Richiede iOS 17 o successivo.' : 'Consenti l’accesso completo nelle Impostazioni di iOS.';
+        persistState();
         render('preserve');
+        if (status === 'granted') scheduleAppleSync(true);
       }).catch(() => toast('Non riesco a richiedere l’accesso alle app Apple.'));
       return;
     }
