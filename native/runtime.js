@@ -94,6 +94,9 @@ const native = {
     const result = await Filesystem.writeFile({ directory: Directory.Cache, path: 'exports/' + safeName, data: await blobBase64(blob), recursive: true });
     await Share.share({ title: safeName, files: [result.uri], dialogTitle: 'Salva o condividi' });
   },
+  async shareText(text, title = 'Personal AI') {
+    await Share.share({ title: String(title || 'Personal AI'), text: String(text || ''), dialogTitle: 'Condividi nota' });
+  },
   async recognizeImage(image) {
     const data = image instanceof Blob ? await blobBase64(image) : image.toDataURL('image/jpeg', .95).split(',')[1];
     return Speech.recognizeImage({ data });

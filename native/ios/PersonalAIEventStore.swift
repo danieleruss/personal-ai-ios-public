@@ -99,27 +99,43 @@ final class PersonalAIEventStore {
                 "fields": values, "readOnly": recurring]
     }
 
-    func read(kind: String, known: [String]) async throws -> JSObject {
-        let calendar = try collection(kind, create: true)
-        var items: [EKCalendarItem]
-        if kind == "events" {
-            let now = Date()
-            let range = store.predicateForEvents(withStart: now.addingTimeInterval(-365 * 86400),
-                end: now.addingTimeInterval(730 * 86400), calendars: [calendar])
-            items = store.events(matching: range)
-        } else {
-            let predicate = store.predicateForReminders(in: [calendar])
-            let unavailable = failure("Promemoria di iOS non disponibile.")
-            items = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<[EKCalendarItem], Error>) in
-                store.fetchReminders(matching: predicate) { reminders in
-                    if let reminders { continuation.resume(returning: reminders) }
-                    else { continuation.resume(throwing: unavailable) }
-                }
+    private func fetchReminders(_ predicate: NSPredicate) async throws -> [EKReminder] {
+        let unavailable = failure("Promemoria di iOS non disponibile.")
+        return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<[EKReminder], Error>) in
+            store.fetchReminders(matching: predicate) { reminders in
+                if let reminders { continuation.resume(returning: reminders) }
+                else { continuation.resume(throwing: unavailable) }
             }
         }
-        // Keep previously linked events outside the discovery window visible to reconciliation.
+    }
+
+    // Include all writable calendars and lists so changes from Apple apps appear in Personal AI.
+    func read(kind: String, known: [String]) async throws -> JSObject {
+        let calendar = try collection(kind, create: true)
+        let type = try entity(kind)
+        let writable = store.calendars(for: type).filter { $0.allowsContentModifications }
+        var items: [EKCalendarItem] = []
+        let now = Date()
+        if kind == "events" {
+            let range = store.predicateForEvents(withStart: now.addingTimeInterval(-365 * 86400),
+                end: now.addingTimeInterval(730 * 86400), calendars: writable)
+            items = store.events(matching: range)
+        } else {
+            let others = writable.filter { $0.calendarIdentifier != calendar.calendarIdentifier }
+            var predicates = [store.predicateForReminders(in: [calendar])]
+            if !others.isEmpty {
+                predicates.append(store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: others))
+                predicates.append(store.predicateForCompletedReminders(withCompletionDateStarting: now.addingTimeInterval(-30 * 86400),
+                    ending: now, calendars: others))
+            }
+            for predicate in predicates {
+                let reminders = try await fetchReminders(predicate)
+                items += reminders as [EKCalendarItem]
+            }
+        }
+        // Keep previously linked items outside the discovery window visible to reconciliation.
         items += known.compactMap { store.calendarItem(withIdentifier: $0) }
-            .filter { $0.calendar.calendarIdentifier == calendar.calendarIdentifier }
+            .filter { $0.calendar.allowsContentModifications }
         var records: [String: JSObject] = [:]
         for item in items { records[key(item)] = try snapshot(item) }
         return ["scope": calendar.calendarIdentifier, "items": Array(records.values)]
@@ -134,7 +150,7 @@ final class PersonalAIEventStore {
             let nativeId = operation["nativeId"] as? String
             let existing = nativeId.flatMap { store.calendarItem(withIdentifier: $0) }
             if nativeId != nil {
-                guard let existing, existing.calendar.calendarIdentifier == scope, key(existing) == identifier else {
+                guard let existing, existing.calendar.allowsContentModifications, key(existing) == identifier else {
                     throw failure("Un elemento iOS è cambiato. La sincronizzazione verrà riprovata.")
                 }
                 let record = try snapshot(existing)
@@ -166,7 +182,7 @@ final class PersonalAIEventStore {
             if let existing { item = existing }
             else if kind == "events" { item = EKEvent(eventStore: store) }
             else { item = EKReminder(eventStore: store) }
-            item.calendar = calendar
+            if existing == nil { item.calendar = calendar }
             item.title = name
             item.notes = data["notes"] as? String
             if existing == nil { item.url = URL(string: "personalai-sync://" + identifier) }
@@ -176,7 +192,7 @@ final class PersonalAIEventStore {
                 event.startDate = Date(timeIntervalSince1970: start / 1000)
                 event.endDate = Date(timeIntervalSince1970: end / 1000)
                 event.isAllDay = data["allDay"] as? Bool == true
-                event.timeZone = TimeZone(identifier: zone)
+                if existing == nil { event.timeZone = TimeZone(identifier: zone) }
                 event.location = data["place"] as? String
                 try store.save(event, span: .thisEvent, commit: true)
             }

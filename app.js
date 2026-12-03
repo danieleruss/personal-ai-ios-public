@@ -1273,6 +1273,18 @@ function openDocModal(id) {
   const d = documentById(id);
   if(!d){toast("Documento non disponibile.");return;}
   showModal('<div class="modal-kicker">' + icon("file-text") + " " + esc(d.type) + " \xB7 " + esc(d.category) + '</div><h2 id="modal-title">' + esc(d.title) + '</h2><p class="modal-intro">Un contenuto del tuo archivio, con la sua data e provenienza.</p><div id="media-preview"></div><div class="preview-detail"><span class="source-thumb">' + icon(d.type === "Audio" ? "audio" : "file-text") + "</span><div><strong>" + esc(d.title) + "</strong><span>" + esc(d.source) + " \xB7 " + esc(d.size) + '</span></div></div><div class="preview-facts"><div class="preview-fact"><span>Data salvata</span><strong>' + cap(fmt(d.date, { day: "numeric", month: "long", year: "numeric" })) + '</strong></div><div class="preview-fact"><span>Categoria</span><strong>' + esc(d.category) + '</strong></div></div><div class="preview-excerpt">\u201C' + esc(d.excerpt) + "\u201D</div>" + (d.expiryDate ? '<div class="preview-fact" style="margin-top:10px"><span>Scadenza confermata</span><strong>' + cap(fmt(d.expiryDate, { day: "numeric", month: "long", year: "numeric" })) + "</strong></div>" : "") + (d.reviewRequired ? '<p class="review-status">Informazioni da verificare</p>' : "") + '<div class="modal-actions"><button class="btn btn-danger" data-action="delete-doc" data-id="' + esc(d.id) + '">Elimina file</button>' + (d.type === "Fotografia" ? '<button class="btn" data-action="edit-photo-info" data-id="' + esc(d.id) + '">' + icon("edit") + " Rivedi informazioni</button>" : "") + '<button class="btn" data-action="close-modal">Chiudi</button><button class="btn btn-primary" data-action="ask-about-doc" data-id="' + esc(d.id) + '">Chiedi a Personal AI ' + icon("spark") + "</button></div>");
+  if (d.type === 'Nota') {
+    const askButton = [...document.querySelectorAll('[data-action="ask-about-doc"]')].at(-1);
+    if (askButton?.parentElement) {
+      const shareButton = document.createElement('button');
+      shareButton.type = 'button';
+      shareButton.className = 'btn';
+      shareButton.dataset.action = 'share-note';
+      shareButton.dataset.id = String(d.id);
+      shareButton.textContent = 'Condividi con Note Apple';
+      askButton.parentElement.insertBefore(shareButton, askButton);
+    }
+  }
   if (d.mediaKey) readMedia(d.mediaKey).then((blob) => {
     const area = document.getElementById("media-preview");
     if (!blob || !area) return;
@@ -1556,6 +1568,62 @@ function animateDestination(name) {
 function taskDropReceipt(task) {
   return '<button type="button" class="task-drop-receipt" data-action="show-added-task" data-id="' + task.id + '"><span class="task-drop-check">' + icon("check") + '</span><span class="task-drop-copy"><strong>' + esc(task.title) + '</strong><small>Aggiunto in Promemoria \xB7 tocca per vedere</small></span><span class="task-drop-arrow">' + icon("arrow-right") + "</span></button>";
 }
+let pendingCalendarEventDraft = null;
+function calendarEventTitle(raw) {
+  let title = parseVoiceReminder(raw).title
+    .replace(/^\s*(?:per favore\s+)?(?:puoi\s+)?(?:aggiungi|aggiungere|crea|creare|inserisci|inserire|registra|registrare|metti|mettere|segna|segnare|appunta|appuntare|prenota|prenotare|programma|programmare)\s+/iu, '')
+    .replace(/\b(?:in calendario|in agenda)\b/giu, '')
+    .replace(/^(?:(?:al|allo|alla|in|a|nel|nella)\s+)?(?:calendario|agenda)\s+/iu, '')
+    .trim();
+  const eventPrefix = title.match(/^(?:(?:un[ao]?|l['’])\s*)?(?:appuntamento|evento|riunione|incontro|visita)\s+(?=(?:di|per|da|dal|dallo|dalla|dai|dagli|dalle|con|a|ad|al|allo|alla|all['’])\b)/iu);
+  if (eventPrefix) title = title.slice(eventPrefix[0].length).trim();
+  title = title.replace(/^(?:il|lo|la|l['’]|i|gli|le|di|per|da|dal|dallo|dalla|dai|dagli|dalle|con|a|ad|al|allo|alla|all['’])\s+/iu, '').trim();
+  if (!title) {
+    const kind = String(raw).match(/\b(appuntament[oi]|event[oi]|riunion[ei]|incontr[oi]|visit[ae])\b/iu)?.[0] || 'Appuntamento';
+    title = kind.charAt(0).toLocaleUpperCase('it-IT') + kind.slice(1);
+  }
+  return title.charAt(0).toLocaleUpperCase('it-IT') + title.slice(1);
+}
+function noteLinkedByCommand(raw, context = {}) {
+  const contextual = context.sourceDocumentId ? documentById(context.sourceDocumentId) : null;
+  if (contextual?.type === 'Nota') return contextual;
+  if (!/\b(?:collega(?:to|ta|re)?|nota collegata|usa la nota|dalla nota)\b/iu.test(raw)) return null;
+  const normalized = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('it-IT').trim();
+  const command = normalized(raw);
+  return state.documents.filter(doc => doc.type === 'Nota').find(doc => {
+    const title = normalized(doc.title);
+    return title.length >= 3 && command.includes(title);
+  }) || null;
+}
+function completeCalendarEventDraft(draft, userText, userAlreadyAdded) {
+  const parsed = parseVoiceReminder(userText);
+  const explicitAllDay = /\b(?:tutto il giorno|intera giornata|giornata intera)\b/iu.test(userText);
+  if (parsed.hasDate) draft.date = parsed.date;
+  if (parsed.hasTime) draft.time = parsed.time;
+  if (explicitAllDay) { draft.allDay = true; draft.time = ''; }
+  if (parsed.place && !draft.place) draft.place = parsed.place;
+  const missing = [];
+  if (!draft.date) missing.push('il giorno');
+  if (!draft.time && !draft.allDay) missing.push('l’ora (oppure “tutto il giorno”)');
+  if (missing.length) {
+    pendingCalendarEventDraft = draft;
+    const ask = missing.length === 2 ? 'Per quando lo metto in calendario? Indicami giorno e ora, oppure scrivi “tutto il giorno”.' : 'Mi manca ' + missing[0] + '. Scrivilo qui, oppure rispondi “annulla”.';
+    if (!userAlreadyAdded) state.messages.push({ role: 'user', time: 'Adesso', html: '<p>' + esc(userText) + '</p>' });
+    appendAssistantReply('<p>Segno <strong>' + esc(draft.title) + '</strong> in Calendario. ' + esc(ask) + '</p>', 'In attesa di giorno e ora');
+    return;
+  }
+  pendingCalendarEventDraft = null;
+  const day = draft.date;
+  const item = { title: draft.title, time: draft.allDay ? 'Tutto il giorno' : draft.time, allDay: !!draft.allDay, place: draft.place || '', notes: draft.notes || '', color: 'blue', origin: 'manual' };
+  if (draft.sourceDocumentId) item.sourceDocumentId = draft.sourceDocumentId;
+  (events[day] ||= []).push(item);
+  state.selectedDate = day;
+  state.calendarMonth = isoDate(new Date(dateObj(day).getFullYear(), dateObj(day).getMonth(), 1, 12));
+  state.screen = 'home';
+  persistState();
+  if (!userAlreadyAdded) state.messages.push({ role: 'user', time: 'Adesso', html: '<p>' + esc(userText) + '</p>' });
+  appendAssistantReply('<p>Ho aggiunto <strong>' + esc(item.title) + '</strong> al Calendario per <strong>' + esc(cap(fmt(day, { day: 'numeric', month: 'long' }))) + '</strong>' + (item.allDay ? ', tutto il giorno' : ' alle ' + esc(item.time)) + (item.place ? ' · ' + esc(item.place) : '') + '.</p>' + (draft.sourceDocumentId ? '<p>Ho collegato anche la nota: <strong>' + esc(documentById(draft.sourceDocumentId)?.title || '') + '</strong>.</p>' : '') + '<button type="button" class="chat-inline-link" data-action="go-date" data-date="' + esc(day) + '">Apri il Calendario ' + icon('arrow-right') + '</button>', 'Salvato in Calendario · ' + item.title);
+}
 function openReminderDetails(id, mode = "date") {
   const t = state.tasks.find((x) => String(x.id) === String(id));
   if (!t) return;
@@ -1566,18 +1634,39 @@ function processHomeCommand(text, source = "text", userAlreadyAdded = false, con
   const raw = String(text || "").trim();
   if (!raw) return;
   if(/^(?:una? )?(?:notifica(?: push)?|sveglia|solo attivit[àa]|nessun avviso)$/i.test(raw)&&state.tasks.some(t=>t.awaitingNotificationChoice)){handleVoiceFollowup(raw);return;}
+  const explicitAction = /^(?:per favore\s+)?(?:puoi\s+)?(?:aggiungi|aggiungere|crea|creare|inserisci|inserire|registra|registrare|metti|mettere|segna|segnare|appunta|appuntare|prenota|prenotare|programma|programmare|ricordami|ricorda|avvisami|notificami|non dimenticare|annota|scrivi|salva come nota)\b/iu.test(raw);
+  const explicitEventAction = /^(?:per favore\s+)?(?:puoi\s+)?(?:aggiungi|aggiungere|crea|creare|inserisci|inserire|registra|registrare|metti|mettere|segna|segnare|appunta|appuntare|prenota|prenotare|programma|programmare)\b/iu.test(raw) && /\b(?:appuntament[oi]|event[oi]|riunion[ei]|incontr[oi]|visit[ae]|calendario|agenda)\b/iu.test(raw);
+  if (pendingCalendarEventDraft && !explicitEventAction) {
+    if (/^(?:annulla|annullare|lascia|non importa|stop)$/iu.test(raw)) {
+      pendingCalendarEventDraft = null;
+      if (!userAlreadyAdded) state.messages.push({ role: 'user', time: 'Adesso', html: '<p>' + esc(raw) + '</p>' });
+      appendAssistantReply('<p>Va bene, non ho aggiunto l’appuntamento.</p>', 'Nessuna modifica salvata');
+      return;
+    }
+    completeCalendarEventDraft(pendingCalendarEventDraft, raw, userAlreadyAdded);
+    return;
+  }
+  if (explicitEventAction) pendingCalendarEventDraft = null;
   const intentDate = parseSpokenDate(raw).hasDate;
   const intentTime = parseSpokenTime(raw).hasTime || /\b(?:domattina|ogni mattina|ogni giorno alle|(?:tra|fra)\s+\d+\s+minuti|(?:tra|fra)\s+un['’]?ora|(?:tra|fra)\s+mezz['’]?ora|alle ore)\b/i.test(raw);
   const intent = interpretCommand(raw, { hasDate: intentDate, hasTime: intentTime });
   const reminderIntent = intent.kind === 'reminder';
   const contextTaskIntent = intent.kind === 'task' && !/[?]/.test(raw);
   const noteIntent = intent.kind === 'note' && /\b(?:nota|annota|appunta|appunto|memo|idea|ricorda che|tieni a mente|riflessione|spunto)\b/i.test(raw);
-  const isQuestion = !intent.location && (/[?]/.test(raw) || /^(?:quando|dove|come|quanto|quanti|quale|quali|chi|cosa|cerca|trova|dimmi|mostra|mostrami|fammi vedere|a che ora)\b/i.test(raw));
+  const isQuestion = !intent.location && !explicitAction && (/[?]/.test(raw) || /^(?:quando|dove|come|quanto|quanti|quale|quali|chi|cosa|cerca|trova|dimmi|mostra|mostrami|fammi vedere|a che ora)\b/i.test(raw));
   const hasDate = intentDate;
   const hasTime = intentTime;
   const explicitChannel = !!context.channel || intent.alert === 'alarm' || /\b(notifica|push)\b/i.test(raw);
   if (isQuestion) {
     addMessage(raw, userAlreadyAdded);
+    return;
+  }
+  if (intent.kind === 'event') {
+    const parsedEvent = parseVoiceReminder(raw);
+    const linkedNote = noteLinkedByCommand(raw, context);
+    let title = calendarEventTitle(raw);
+    if (linkedNote) title = title.replace(/\s+(?:collega(?:to|ta|re)?|nota collegata|usa la nota|dalla nota)\s+.*$/iu, '').trim() || linkedNote.title;
+    completeCalendarEventDraft({ title, date: parsedEvent.hasDate ? parsedEvent.date : '', time: parsedEvent.hasTime ? parsedEvent.time : '', allDay: /\b(?:tutto il giorno|intera giornata|giornata intera)\b/iu.test(raw), place: parsedEvent.place || '', notes: '', sourceDocumentId: linkedNote?.id }, raw, userAlreadyAdded);
     return;
   }
   if (intent.kind === 'archive') {
@@ -1631,9 +1720,10 @@ function processHomeCommand(text, source = "text", userAlreadyAdded = false, con
     const scheduled = hasDate || hasTime || explicitChannel;
     const hasLocation = !!parsed2.place;
     const category = /spazzatura|casa|posta|pacco/i.test(raw) ? "Casa" : /farmacia|medic|ricett|dottor/i.test(raw) ? "Salute" : /lavoro|ufficio/i.test(raw) ? "Lavoro" : "Personale";
-    const task = { id: Date.now(), title: title2, description: raw, due, time: hasTime ? parsed2.time : "Senza orario", place: intent.location ? "" : (parsed2.place || ""), placeQuery: locationQuery, locationTrigger: !!intent.location, locationMode: intent.locationMode || 'enter', category, priority: scheduled ? "Programmata" : "Da fare", recurring: /ogni giorno|tutti i giorni/i.test(raw), done: false, notificationType: scheduled && explicitChannel ? parsed2.channel : void 0, notificationActive: scheduled && explicitChannel, awaitingNotificationChoice: !explicitChannel };
+    const linkedNote = noteLinkedByCommand(raw, context);
+    const task = { id: Date.now(), title: title2, description: linkedNote?.excerpt || linkedNote?.notes || raw, due, time: hasTime ? parsed2.time : "Senza orario", place: intent.location ? "" : (parsed2.place || ""), placeQuery: locationQuery, locationTrigger: !!intent.location, locationMode: intent.locationMode || 'enter', category, priority: scheduled ? "Programmata" : "Da fare", recurring: /ogni giorno|tutti i giorni/i.test(raw), done: false, notificationType: scheduled && explicitChannel ? parsed2.channel : void 0, notificationActive: scheduled && explicitChannel, awaitingNotificationChoice: !explicitChannel };
     if (explicitChannel) task.notificationType = context.channel || (intent.alert === 'alarm' ? 'alarm' : parsed2.channel);
-    if (context.sourceDocumentId) task.sourceDocumentId = context.sourceDocumentId;
+    if (linkedNote) task.sourceDocumentId = linkedNote.id;
     const savedPlace = intent.location ? savedPlaceNamed(locationQuery) : null;
     if (savedPlace) linkTaskToPlace(task, savedPlace);
     lastVoiceTaskId = task.id;
@@ -2489,6 +2579,91 @@ function selectInsuranceDocument(id) {
     render("bottom");
   });
 }
+function normalizedOrganizerText(value) {
+  return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('it-IT');
+}
+const organizerStopWords = new Set(['quando','della','delle','devo','cosa','che','quale','quali','qual','cerca','trova','dimmi','dammi','mostrami','mostra','elenca','fammi','vedere','mio','mia','miei','mie','oggi','domani','domattina','stasera','settimana','prossimi','prossime','tutto','tutte','tutti','giorno','giorni','note','nota','appunti','appunto','promemoria','attivita','attivita','compiti','calendario','agenda','appuntamento','appuntamenti','evento','eventi','impegni','in','programma','ho','hai','mi','per','con','del','dello','dalla','dalle','degli','alla','alle','nella','nelle','nello','una','uno','un','gli','sono','era','e','a','da','di','il','lo','la','i','le','ma','poi','entro','nel','questa','questo','mese','mesi','lunedi','martedi','mercoledi','giovedi','venerdi','sabato','domenica','gennaio','febbraio','marzo','aprile','maggio','giugno','luglio','agosto','settembre','ottobre','novembre','dicembre']);
+function organizerQueryTokens(query) {
+  return normalizedOrganizerText(query).split(/[^\p{L}\p{N}]+/u).filter(word => word.length > 2 && !organizerStopWords.has(word));
+}
+function organizerScore(text, tokens) {
+  if (!tokens.length) return 1;
+  const source = normalizedOrganizerText(text);
+  return tokens.reduce((score, token) => score + (source.includes(token) ? 1 : 0), 0);
+}
+function organizerDateRange(query) {
+  const raw = normalizedOrganizerText(query);
+  const parsed = parseSpokenDate(query);
+  let start = parsed.hasDate ? parsed.date : '';
+  let end = start;
+  if (!start && /\b(?:oggi|stasera)\b/.test(raw)) start = end = DEMO_TODAY;
+  else if (!start && /\b(?:domani|domattina)\b/.test(raw)) start = end = dateIsoOffset(DEMO_TODAY, 1);
+  else if (!start && /\b(?:questa settimana|nei prossimi 7 giorni|prossimi 7 giorni)\b/.test(raw)) {
+    start = DEMO_TODAY;
+    end = dateIsoOffset(DEMO_TODAY, 6);
+  }
+  return start ? { start, end: end || start } : null;
+}
+function organizerQueryAnswer(query) {
+  const raw = String(query || '');
+  const asksNotes = /\b(?:note|nota|appunti|appunto)\b/iu.test(raw);
+  const asksTasks = /\b(?:promemoria|attivit[aà]|compiti|cose?\s+da\s+fare)\b/iu.test(raw);
+  const asksCalendar = /\b(?:calendario|agenda|appuntament[oi]|event[oi]|impegni|in\s+programma)\b/iu.test(raw);
+  const broad = /\b(?:cosa\s+ho|che\s+cosa\s+ho|tutto\s+quello\s+che|tutti\s+i\s+miei\s+impegni)\b/iu.test(raw);
+  const explicitCount = Number(asksNotes) + Number(asksTasks) + Number(asksCalendar);
+  if (!explicitCount && !broad) return null;
+  const includeAll = explicitCount > 1 || (broad && explicitCount === 0);
+  const includeNotes = includeAll || asksNotes;
+  const includeTasks = includeAll || asksTasks;
+  const includeCalendar = includeAll || asksCalendar;
+  const tokens = organizerQueryTokens(raw);
+  const range = organizerDateRange(raw);
+  const inRange = value => !range || (String(value || '') >= range.start && String(value || '') <= range.end);
+  const completedQuery = /\b(?:completat[ei]|fatto|fatti)\b/iu.test(raw);
+  let notes = includeNotes ? state.documents.filter(doc => doc.type === 'Nota' && inRange(doc.date || String(doc.savedAt || '').slice(0, 10)) && organizerScore([doc.title, doc.excerpt, doc.notes, doc.content].filter(Boolean).join(' '), tokens) > 0)
+    .sort((a, b) => String(b.savedAt || b.date || '').localeCompare(String(a.savedAt || a.date || ''))) : [];
+  const tasks = includeTasks ? state.tasks.filter(task => completedQuery ? task.done : !task.done)
+    .filter(task => !range || (task.hasDue !== false && inRange(task.due)))
+    .filter(task => organizerScore([task.title, task.description, task.place, task.category].filter(Boolean).join(' '), tokens) > 0)
+    .sort((a, b) => String(a.due || '').localeCompare(String(b.due || '')) || String(a.time || '').localeCompare(String(b.time || ''))) : [];
+  let calendarDates = [];
+  if (includeCalendar) {
+    if (range) {
+      for (let cursor = range.start; cursor <= range.end; cursor = dateIsoOffset(cursor, 1)) calendarDates.push(cursor);
+    } else if (tokens.length) {
+      calendarDates = [...new Set([...Object.keys(events), ...state.tasks.filter(task => task.hasDue !== false).map(task => task.due)])].sort();
+    } else calendarDates = Array.from({ length: 7 }, (_, index) => dateIsoOffset(DEMO_TODAY, index));
+  }
+  const calendarItems = includeCalendar ? calendarDates.flatMap(date => getEvents(date).filter(item => includeTasks ? !item.taskId : true).map(item => ({ ...item, date })))
+    .filter(item => organizerScore([item.title, item.notes, item.place].filter(Boolean).join(' '), tokens) > 0)
+    .sort((a, b) => a.date.localeCompare(b.date) || String(a.time || '').localeCompare(String(b.time || ''))) : [];
+  if (includeNotes) {
+    const linkedIds = new Set([...tasks.map(task => task.sourceDocumentId), ...calendarItems.map(item => item.sourceDocumentId)].filter(Boolean).map(String));
+    const related = state.documents.filter(doc => doc.type === 'Nota' && linkedIds.has(String(doc.id)));
+    notes = [...new Map([...notes, ...related].map(doc => [String(doc.id), doc])).values()]
+      .sort((a, b) => String(b.savedAt || b.date || '').localeCompare(String(a.savedAt || a.date || '')));
+  }
+  const sources = [...new Set([
+    ...notes.map(doc => doc.id),
+    ...tasks.map(task => task.sourceDocumentId),
+    ...calendarItems.map(item => item.sourceDocumentId)
+  ].filter(Boolean))];
+  const sections = [];
+  if (includeNotes) {
+    const body = notes.length ? '<ul>' + notes.slice(0, 8).map(doc => '<li><strong>' + esc(doc.title) + '</strong>' + (doc.excerpt ? ' · ' + esc(doc.excerpt) : '') + '</li>').join('') + '</ul>' + (notes.length > 8 ? '<p>Altre ' + (notes.length - 8) + ' note sono nell’Archivio.</p>' : '') : '<p>Non trovo note salvate' + (range ? ' per questo giorno' : '') + '.</p>';
+    sections.push('<section class="memory-domain-answer"><strong>Note</strong>' + body + '<button type="button" class="chat-inline-link" data-action="show-notes">Apri le Note ' + icon('arrow-right') + '</button></section>');
+  }
+  if (includeTasks) {
+    const body = tasks.length ? '<ul>' + tasks.slice(0, 8).map(task => '<li><strong>' + esc(task.title) + '</strong>' + (task.hasDue === false ? '' : ' · ' + cap(fmt(task.due, { day: 'numeric', month: 'long' }))) + (task.time && task.time !== 'Senza orario' ? ' alle ' + esc(task.time) : '') + (task.sourceDocumentId && documentById(task.sourceDocumentId) ? ' · Nota: ' + esc(documentById(task.sourceDocumentId).title) : '') + '</li>').join('') + '</ul>' + (tasks.length > 8 ? '<p>Altri ' + (tasks.length - 8) + ' promemoria sono in elenco.</p>' : '') : '<p>Non trovo promemoria' + (range ? ' per questo giorno' : ' corrispondenti') + '.</p>';
+    sections.push('<section class="memory-domain-answer"><strong>Promemoria</strong>' + body + '<button type="button" class="chat-inline-link" data-action="task-list-open" data-view="smart:all">Apri Promemoria ' + icon('arrow-right') + '</button></section>');
+  }
+  if (includeCalendar) {
+    const body = calendarItems.length ? '<ul>' + calendarItems.slice(0, 8).map(item => '<li><strong>' + esc(item.title) + '</strong> · ' + cap(fmt(item.date, { day: 'numeric', month: 'long' })) + (item.allDay || item.time === 'Tutto il giorno' ? ' · tutto il giorno' : item.time ? ' alle ' + esc(item.time) : '') + (item.place ? ' · ' + esc(item.place) : '') + (item.sourceDocumentId && documentById(item.sourceDocumentId) ? ' · Nota: ' + esc(documentById(item.sourceDocumentId).title) : '') + '</li>').join('') + '</ul>' + (calendarItems.length > 8 ? '<p>Altri ' + (calendarItems.length - 8) + ' elementi sono in agenda.</p>' : '') : '<p>Non trovo eventi in Calendario' + (range ? ' per questo giorno' : ' corrispondenti') + '.</p>';
+    const firstDate = calendarItems[0]?.date || range?.start || DEMO_TODAY;
+    sections.push('<section class="memory-domain-answer"><strong>Calendario</strong>' + body + '<button type="button" class="chat-inline-link" data-action="go-date" data-date="' + esc(firstDate) + '">Apri il Calendario ' + icon('arrow-right') + '</button></section>');
+  }
+  return { answer: '<p>Ho controllato le tue informazioni salvate in Personal AI.</p>' + sections.join(''), sources };
+}
 function calendarAnswerForQuery(query) {
   const parsed = parseSpokenDate(query);
   const raw = String(query || '').toLocaleLowerCase('it-IT');
@@ -2538,6 +2713,11 @@ function addMessage(query, userAlreadyAdded = false) {
   const words = lower.split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2 && !["quando", "della", "delle", "devo", "cosa", "quale", "cerca", "trova", "oggi"].includes(w));
   let answer = "";
   let sources = [];
+  const organizerAnswer = organizerQueryAnswer(raw);
+  if (organizerAnswer) {
+    presentMemoryAnswer(raw, organizerAnswer.answer, organizerAnswer.sources, userAlreadyAdded);
+    return;
+  }
   if (/\b(?:calendario|agenda|appuntament[oi]|evento|eventi|in programma)\b/i.test(raw)) {
     const result = calendarAnswerForQuery(raw);
     presentMemoryAnswer(raw, result.answer, result.sources, userAlreadyAdded);
@@ -2684,6 +2864,14 @@ function applyWidgetCompletions(taskIds, source = 'widget') {
   return completed;
 }
 function handleAction(action, target) {
+  if (action === 'share-note') {
+    const doc = documentById(target.dataset.id);
+    if (!doc || doc.type !== 'Nota') { toast('Nota non disponibile.'); return; }
+    const text = '# ' + doc.title + '\n\n' + String(doc.excerpt || '') + '\n\nSalvata in Personal AI il ' + String(doc.date || DEMO_TODAY) + '.';
+    if (navigator.share) void navigator.share({ title: doc.title, text }).catch(() => {});
+    else toast('La condivisione richiede il menu Condividi di iOS.');
+    return;
+  }
   if (action === 'event-edit') {
     const day = target.dataset.date;
     const item = events[day]?.[Number(target.dataset.index)];

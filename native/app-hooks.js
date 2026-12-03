@@ -106,7 +106,7 @@ if (window.PersonalAINative?.isNative) {
       '</span></span><button class="switch" role="switch" aria-label="' + label + '" aria-checked="' +
       appleEnabled(kind) + '" data-action="apple-sync-toggle" data-kind="' + kind + '"></button></div>').join('');
     return '<div class="settings-section"><div class="settings-heading">Sincronizzazione Apple</div>' + controls +
-      '<p class="notification-capability-note">Usa il calendario e la lista “Personal AI” nelle app Apple. Le note collegate passano nei dettagli dell’evento o del promemoria e restano apribili da Personal AI. Gli aggiornamenti vengono letti mentre usi l’app e al rientro; le serie ricorrenti restano nella loro app.</p>' +
+      '<p class="notification-capability-note">Legge e aggiorna tutti i tuoi calendari e le tue liste modificabili nelle app Apple. Il primo collegamento può importare molti elementi; i nuovi creati qui vanno nelle raccolte “Personal AI”, mentre le modifiche restano nella raccolta originale. A ogni apertura controlla gli aggiornamenti. Le note collegate passano nei dettagli dell’evento o del promemoria; dalla scheda di una nota puoi condividerla con Note Apple, che non viene sincronizzata automaticamente. Le serie ricorrenti restano nella loro app.</p>' +
       '<button type="button" class="btn btn-small" data-action="apple-sync-now">Sincronizza ora</button></div>';
   }
 
@@ -143,6 +143,15 @@ if (window.PersonalAINative?.isNative) {
   showDeviceNotification = (title, body) => native.showNotification(title, body);
   stopVoiceDialogue = function () { originalStop(); native.stopSpeaking(); };
   handleAction = function (action, target) {
+    if (action === 'share-note') {
+      const doc = documentById(target.dataset.id);
+      if (!doc || doc.type !== 'Nota') { toast('Nota non disponibile.'); return; }
+      const content = '# ' + doc.title + '\n\n' + String(doc.excerpt || '') + '\n\nSalvata in Personal AI il ' + String(doc.date || DEMO_TODAY) + '.\n';
+      void native.shareText(content, doc.title || 'Nota')
+        .then(() => toast('Nota pronta da salvare o condividere.'))
+        .catch(() => toast('Non riesco ad aprire il menu Condividi di iOS.'));
+      return;
+    }
     if (action === 'apple-sync-now') {
       if (appleEnabled('events') || appleEnabled('reminders')) scheduleAppleSync(true);
       else toast('Collega Calendario o Promemoria di iOS per iniziare.');
@@ -255,4 +264,5 @@ if (window.PersonalAINative?.isNative) {
     }
   });
   render('preserve');
+  scheduleAppleSync(true);
 }

@@ -885,6 +885,10 @@ body.keyboard-open .chat-composer .composer-tools{display:none}
 .calendar-note-link{width:fit-content;display:inline-flex;align-items:center;gap:4px;padding:4px 0;border:0;background:transparent;color:var(--action);font-size:12px;font-weight:600}
 .calendar-note-link svg{width:14px;height:14px}
 .memory-linked-reminder{padding:9px 11px;border-radius:10px;background:var(--surface-soft);color:var(--ink-soft);font-size:14px}
+.memory-domain-answer{display:block;margin:10px 0 0;padding-top:9px;border-top:1px solid var(--line)}
+.memory-domain-answer>strong{display:block;margin-bottom:4px;color:var(--action)}
+.memory-domain-answer ul{margin:5px 0 7px;padding-left:20px}
+.memory-domain-answer li{margin:3px 0}
 
 /* Promemoria: gerarchia e gesti ispirati all'app iOS Reminders. */
 body.reminders-screen{background:#f2f2f7}

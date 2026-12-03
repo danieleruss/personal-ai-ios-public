@@ -2,6 +2,8 @@
 
 Prototipo mobile-first con interfaccia web locale e target iOS Capacitor. Non usa un backend: note, attività e metadati vengono conservati sul dispositivo.
 
+
+
 Prototipo web statico mobile-first per esplorare l’interfaccia di Personal AI. Non usa un backend. Per il riconoscimento di testo stampato integra Tesseract.js e modelli italiano/inglese serviti localmente; il browser non invia le immagini a un servizio remoto. La dettatura opzionale può usare il servizio vocale scelto dal browser.
 
 ## Aprire il prototipo
@@ -10,7 +12,7 @@ Apri l’app tramite il server locale incluso: `node scripts/serve.cjs`, poi vis
 
 Su smartphone l’interfaccia usa una barra inferiore con Home, Archivio, Promemoria, Calendario e Profilo; la ricerca è sempre nell’intestazione e Luoghi si apre dalla Home. Tutte le pagine condividono ora la tipografia di sistema, la palette blu e grigio, le barre traslucide e le sezioni a righe ispirate a iOS. Promemoria conserva riepiloghi, elenchi e azioni dedicati.
 
-Note, promemoria ed eventi sono collegati nell’archivio locale: una nota può avere il proprio promemoria, gli eventi possono aprire la nota associata e Personal AI può rispondere a domande sui promemoria e sull’agenda. Con il bridge iOS, Promemoria e Calendario Apple possono sincronizzare le raccolte dedicate Personal AI. I dati restano locali e non si sincronizzano da soli tra dispositivi.
+Note, promemoria ed eventi sono collegati nell’archivio locale: una nota può avere il proprio promemoria, un evento può essere collegato a una nota e Personal AI può cercare note, promemoria e calendario insieme. Dalla chat puoi aggiungere un appuntamento direttamente al Calendario; se manca il giorno o l’ora, Personal AI te li chiede. Su iPhone, Profilo → Sincronizzazione Apple collega Calendario e Promemoria dopo il consenso iOS: legge gli eventi da un anno indietro a due anni avanti, i promemoria attivi nelle liste modificabili e quelli completati negli ultimi 30 giorni; le raccolte di sola lettura e le serie ricorrenti restano escluse. I nuovi elementi creati qui vanno nelle raccolte “Personal AI”, mentre le modifiche a elementi esistenti restano nella raccolta originale. Una nota può essere inviata a Note Apple dal menu Condividi; Note Apple non viene sincronizzata automaticamente. I dati restano locali e non si sincronizzano da soli tra dispositivi.
 
 Le risorse OCR sono già incluse in `vendor/tesseract`. Per rigenerarle dopo aver aggiornato le dipendenze: `npm install` e `npm run vendor:ocr`. L’avvio da `file://` non consente sempre al browser di creare il worker OCR: usa il server locale. Note, attività, preferenze e metadati restano nel `localStorage`; le immagini originali vengono conservate in `IndexedDB` nel browser corrente. I dati non si sincronizzano tra dispositivi e possono essere cancellati dalle impostazioni del browser.
 

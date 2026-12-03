@@ -2,10 +2,11 @@
 
 const words = {
   alarm: ['sveglia', 'svegliami', 'mettimi la sveglia', 'imposta sveglia', 'timer', 'countdown', 'allarme'],
-  reminder: ['ricordami', 'ricorda', 'avvisami', 'avvisami quando', 'notificami', 'promemoria', 'non dimenticare', 'scadenza', 'entro il', 'appuntamento', 'riunione', 'compleanno'],
+  reminder: ['ricordami', 'ricorda', 'avvisami', 'avvisami quando', 'notificami', 'promemoria', 'non dimenticare', 'scadenza', 'entro il'],
+  event: ['appuntamento', 'appuntamenti', 'riunione', 'riunioni', 'visita', 'visite', 'evento', 'eventi', 'incontro', 'incontri', 'pranzo', 'cena', 'conferenza', 'partita', 'calendario', 'agenda'],
   task: ['da fare', 'devo', 'bisogna', 'compra', 'comprare', 'lista della spesa', 'task', 'attività', 'attivita', 'prenotare', 'pagare', 'ritirare', 'chiamare', 'completare', 'portare', 'fare'],
   note: ['nota', 'appunto', 'annota', 'appunta', 'scrivi', 'segna', 'memo', 'idea', 'ricorda che', 'tieni a mente', 'riflessione', 'spunto'],
-  archive: ['archivia', 'salva', 'conserva', 'metti in cartella', 'allega', 'documento', 'fattura', 'ricevuta', 'contratto', 'scansione', 'referto', 'pdf', 'foto', 'backup']
+  archive: ['archivia', 'conserva', 'metti in cartella', 'allega', 'documento', 'fattura', 'ricevuta', 'contratto', 'scansione', 'referto', 'pdf', 'foto', 'backup']
 };
 
 function extractLocationCue(input) {
@@ -40,10 +41,15 @@ function classifyCommand(input, { hasDate = false, hasTime = false, hasFile = fa
   if (hasFile || (!locationCue && hasPhrase(text, words.archive))) return { kind: 'archive', alert: hasDate || hasTime ? 'notification' : null, location: false };
   const hasAlarmWord = hasPhrase(text, words.alarm);
   const hasReminderWord = hasPhrase(text, words.reminder);
+  const explicitReminder = hasPhrase(text, ['ricordami', 'avvisami', 'notificami', 'promemoria', 'non dimenticare', 'scadenza']) || /\bricorda\s+(?:di|a)\b/iu.test(text);
+  const explicitEventCommand = /^(?:per favore\s+)?(?:aggiungi|crea|inserisci|registra|metti|segna|appunta|prenota|programma)\b/iu.test(text) &&
+    (hasPhrase(text, words.event) || hasPhrase(text, ['calendario', 'agenda'])) && !explicitReminder;
   const isLocation = !!locationCue;
   if (isLocation) return { kind: 'reminder', alert: hasAlarmWord ? 'alarm' : 'notification', location: true, locationQuery: locationCue.query, locationMode: locationCue.direction };
-  if (hasPhrase(text, ['ricorda che', 'tieni a mente', 'nota', 'appunto', 'annota', 'appunta', 'memo', 'idea', 'riflessione', 'spunto'])) return { kind: 'note', alert: null, location: false };
+  if (explicitEventCommand) return { kind: 'event', alert: null, location: false };
+  if (hasPhrase(text, ['nota', 'appunto', 'annota', 'appunta', 'scrivi', 'memo', 'idea', 'riflessione', 'spunto', 'ricorda che', 'tieni a mente']) && !explicitReminder) return { kind: 'note', alert: null, location: false };
   if (hasAlarmWord) return { kind: 'reminder', alert: 'alarm', location: isLocation, locationQuery: locationCue?.query || '' };
+  if (hasPhrase(text, words.event) && !explicitReminder) return { kind: 'event', alert: null, location: false };
   if (hasReminderWord || hasDate || hasTime || isLocation) return { kind: 'reminder', alert: 'notification', location: isLocation, locationQuery: locationCue?.query || '' };
   if (hasPhrase(text, words.task)) return { kind: 'task', alert: null, location: isLocation, locationQuery: locationCue?.query || '' };
   if (hasPhrase(text, words.note)) return { kind: 'note', alert: null, location: false, locationQuery: '' };
