@@ -619,15 +619,34 @@ public class PersonalAIPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerD
         synthesizer.stopSpeaking(at: .immediate)
     }
 
+    private func preferredItalianSpeechVoice(language: String) -> AVSpeechSynthesisVoice? {
+        let allVoices = AVSpeechSynthesisVoice.speechVoices()
+        let exactMatches = allVoices.filter { $0.language.caseInsensitiveCompare(language) == .orderedSame }
+        let italianVoices = exactMatches.isEmpty
+            ? allVoices.filter { $0.language.lowercased().hasPrefix("it-") }
+            : exactMatches
+        return italianVoices.sorted { left, right in
+            if left.quality.rawValue != right.quality.rawValue {
+                return left.quality.rawValue > right.quality.rawValue
+            }
+            func naturalVoiceScore(_ voice: AVSpeechSynthesisVoice) -> Int {
+                let details = "\(voice.name) \(voice.identifier)".lowercased()
+                return (details.contains("siri") ? 8 : 0)
+                    + (details.range(of: "natural|neural|premium|enhanced", options: .regularExpression) != nil ? 4 : 0)
+                    + (details.range(of: "alice|lucia|federica", options: .regularExpression) != nil ? 2 : 0)
+            }
+            return naturalVoiceScore(left) > naturalVoiceScore(right)
+        }.first ?? AVSpeechSynthesisVoice(language: language)
+    }
+
     @objc func speak(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
             self.cancelSpeech()
             let utterance = AVSpeechUtterance(string: call.getString("text") ?? "")
             let language = call.getString("language") ?? "it-IT"
-            utterance.voice = AVSpeechSynthesisVoice.speechVoices()
-                .filter { $0.language == language }
-                .sorted { $0.quality.rawValue > $1.quality.rawValue }.first ?? AVSpeechSynthesisVoice(language: language)
-            utterance.rate = AVSpeechUtteranceDefaultSpeechRate
+            utterance.voice = self.preferredItalianSpeechVoice(language: language)
+            utterance.rate = AVSpeechUtteranceDefaultSpeechRate * 0.92
+            utterance.pitchMultiplier = 1.02
             self.synthesizer.delegate = self
             self.speechCalls[ObjectIdentifier(utterance)] = call
             do {
