@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#007aff" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Personal AI" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+    <meta name="description" content="Personal AI — il tuo spazio personale per pensieri, documenti e giornate." />
+    <title>Personal AI — Il tuo spazio personale</title>
+    <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="ios-appearance.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <a class="brand" href="#home" data-go="home" aria-label="Personal AI, Home">
+          <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
+          <span class="brand-name">personal<span>ai</span></span>
+        </a>
+        <div class="topbar-greeting"><span class="tiny-dot"></span> Il tuo spazio, in ordine</div>
+        <div class="topbar-actions">
+          <button class="icon-button search-shortcut" type="button" data-go="external-search" aria-label="Apri ricerca esterna" title="Ricerca esterna"><span data-icon="search"></span><kbd>⌘ K</kbd></button>
+          <button class="icon-button" type="button" data-action="theme" aria-label="Cambia tema" title="Cambia tema"><span data-icon="moon"></span></button>
+          <button class="avatar-button" type="button" data-go="profile" aria-label="Apri profilo">P</button>
+        </div>
+      </header>
+
+      <aside class="sidebar" aria-label="Navigazione principale">
+        <div class="side-label">IL TUO SPAZIO</div>
+        <nav class="side-nav" id="side-nav">
+          <button type="button" class="nav-item is-active" data-go="home"><span data-icon="home"></span><span>Home</span><span class="nav-indicator"></span></button>
+          <button type="button" class="nav-item" data-go="archive"><span data-icon="archive"></span><span>Archivio</span></button>
+          <button type="button" class="nav-item" data-go="tasks"><span data-icon="check-square"></span><span>Promemoria</span><span class="nav-count" id="task-count">3</span></button>
+          <button type="button" class="nav-item" data-go="calendar"><span data-icon="calendar"></span><span>Calendario</span></button>
+          <button type="button" class="nav-item" data-go="places"><span data-icon="map-pin"></span><span>Luoghi</span></button>
+        </nav>
+        <div class="sidebar-bottom">
+          <div class="privacy-note"><span class="privacy-lock" data-icon="lock"></span><div><strong>Il tuo spazio è privato</strong><span>Solo tuo, sempre.</span></div></div>
+          <button type="button" class="nav-item profile-nav" data-go="profile"><span data-icon="settings"></span><span>Profilo e impostazioni</span></button>
+        </div>
+      </aside>
+
+      <main id="main" class="main-view" tabindex="-1" aria-live="polite"></main>
+
+      <nav class="bottom-nav" aria-label="Navigazione mobile">
+        <button class="bottom-item is-active" type="button" data-go="home"><span data-icon="home"></span><small>Home</small></button>
+        <button class="bottom-item" type="button" data-go="archive"><span data-icon="archive"></span><small>Archivio</small></button>
+        <button class="bottom-item" type="button" data-go="tasks"><span data-icon="check-square"></span><small>Promemoria</small></button>
+        <button class="bottom-item" type="button" data-go="calendar"><span data-icon="calendar"></span><small>Calendario</small></button>
+        <button class="bottom-item" type="button" data-go="profile"><span data-icon="user"></span><small>Profilo</small></button>
+      </nav>
+    </div>
+
+    <input id="file-input" type="file" hidden />
+    <input id="photo-input" type="file" accept="image/*" capture="environment" hidden />
+    <input id="photo-single-input" type="file" accept="image/*" hidden />
+    <input id="photo-multi-input" type="file" accept="image/*" multiple hidden />
+    <input id="gallery-input" type="file" accept="image/*" multiple hidden />
+    <dialog class="modal" id="modal" aria-labelledby="modal-title">
+      <div class="modal-frame"><button class="modal-close icon-button" type="button" data-action="close-modal" aria-label="Chiudi"><span data-icon="close"></span></button><div id="modal-content"></div></div>
+    </dialog>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <script src="./vendor/tesseract/tesseract.min.js"></script>
+    <script src="document-ocr.js"></script>
+    <script src="command-intent.js"></script>
+    <script src="app.js"></script>
+    <script src="photo-intake.js"></script>
+  </body>
+</html>

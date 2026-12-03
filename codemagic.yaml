@@ -1,0 +1,29 @@
+workflows:
+  personal-ai-ios-unsigned:
+    name: Personal AI iPhone unsigned
+    max_build_duration: 45
+    instance_type: mac_mini_m2
+    environment:
+      node: v22.11.0
+      xcode: latest
+    scripts:
+      - name: Install dependencies
+        script: npm ci
+      - name: Test synchronization and application
+        script: npm test
+      - name: Prepare iOS project
+        script: npm run ios:prepare
+      - name: Compile for iPhone without signing
+        script: |
+          set -euo pipefail
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build/ios CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY='' build
+          test -d build/ios/Build/Products/Release-iphoneos/App.app/PlugIns/PersonalAIWidgetExtension.appex
+      - name: Package unsigned IPA
+        script: |
+          set -euo pipefail
+          mkdir -p build/ipa/Payload
+          cp -R build/ios/Build/Products/Release-iphoneos/App.app build/ipa/Payload/
+          cd build/ipa
+          ditto -c -k --keepParent Payload Personal-AI-unsigned.ipa
+    artifacts:
+      - build/ipa/Personal-AI-unsigned.ipa
